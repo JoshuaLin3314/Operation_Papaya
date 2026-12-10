@@ -105,7 +105,26 @@ async function authAction(kind){
 }
 function updateAuthUI(){const signed=!!cloudUser;$('signInBtn').style.display=signed?'none':'';$('signUpBtn').style.display=signed?'none':'';$('signOutBtn').style.display=signed?'':'none';$('authEmail').disabled=signed;$('authPassword').disabled=signed;if(signed){$('authEmail').value=cloudUser.email||'';$('authPassword').value='';}}
 $('signInBtn').onclick=()=>authAction('signin');$('signUpBtn').onclick=()=>authAction('signup');$('signOutBtn').onclick=async()=>{await cloud.auth.signOut();cloudUser=null;updateAuthUI();cloudMessage('Signed out. This device still has its local copy; sign in again to sync.')};
-if(cloud){cloud.auth.onAuthStateChange((_event,session)=>{cloudUser=session?.user||null;updateAuthUI();if(cloudUser&&!cloudBusy)setTimeout(()=>loadCloudState(),0);else if(!cloudUser)cloudMessage('Signed out. Sign in with the same account on each device.')})}else{cloudMessage('Cloud service did not load. Your garden still works on this device; reload to retry cloud sync.')}
+let realtimeChannel=null;
+function setupRealtimeSync(){
+ if(!cloud||!cloudUser)return;
+ if(realtimeChannel)cloud.removeChannel(realtimeChannel);
+ const uid=cloudUser.id;
+ realtimeChannel=cloud.channel('papaya-live-'+uid)
+  .on('postgres_changes',{event:'*',schema:'public',table:'papaya_state',filter:'user_id=eq.'+uid},payload=>{
+   const remote=payload.new?.data;
+   if(remote&&JSON.stringify(remote)!==JSON.stringify(d)){
+    d={...fresh(),...remote};localStorage.setItem(KEY,JSON.stringify(d));render();
+    cloudMessage('Garden updates received from your other device.',true);
+   }
+  })
+  .on('postgres_changes',{event:'*',schema:'public',table:'papaya_photos',filter:'user_id=eq.'+uid},async()=>{
+   try{await syncCloudPhotos();await renderPhotos();$('photoStatus').textContent='Photo library updated from your other device.'}
+   catch(e){$('photoStatus').textContent='Photo sync needs attention: '+e.message}
+  })
+  .subscribe();
+}
+if(cloud){cloud.auth.onAuthStateChange((_event,session)=>{cloudUser=session?.user||null;updateAuthUI();if(cloudUser){setupRealtimeSync();if(!cloudBusy)setTimeout(()=>loadCloudState(),0)}else{if(realtimeChannel){cloud.removeChannel(realtimeChannel);realtimeChannel=null}cloudMessage('Signed out. Sign in with the same account on each device.')}})}else{cloudMessage('Cloud service did not load. Your garden still works on this device; reload to retry cloud sync.')}
 
 let cloudSaveTimer=null,cloudSaveChain=Promise.resolve();
 function persist(){localStorage.setItem(KEY,JSON.stringify(d));render();if(cloudUser){clearTimeout(cloudSaveTimer);cloudSaveTimer=setTimeout(()=>{cloudSaveChain=cloudSaveChain.then(()=>saveCloudState()).catch(e=>cloudMessage('Cloud save issue: '+e.message))},300)}}function tab(id){document.querySelectorAll('.view').forEach(x=>x.classList.toggle('active',x.id===id));document.querySelectorAll('.nav button').forEach(x=>x.classList.toggle('active',x.dataset.tab===id));window.scrollTo({top:0,behavior:'smooth'})}document.querySelectorAll('[data-tab]').forEach(x=>x.onclick=()=>tab(x.dataset.tab));
