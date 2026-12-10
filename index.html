@@ -27,10 +27,10 @@
 <section class="view" id="guide"><div class="panel"><h3>🌼 Papaya flower field guide</h3><p class="muted">You generally can't identify a seedling's sex until it flowers. Flower structure is the clue.</p><div class="guide"><article><b>🌸 Female</b><p>Usually larger flowers close to the trunk, with a swollen base (ovary). Needs pollen from a male or bisexual flower to produce fruit.</p></article><article><b>🌼 Male</b><p>Small flowers in clusters on long branching stalks. Usually does not fruit, but can provide pollen for female flowers.</p></article><article><b>🌺 Bisexual</b><p>Has both reproductive structures in one flower. Many bisexual papayas can self-pollinate and produce fruit.</p></article></div><div class="note">Floating or sinking seeds do <b>not</b> reveal plant sex. Keep healthy seedlings until they can be assessed later.</div></div></section>
 <section class="view" id="winter"><div class="grid"><div class="panel"><h3>❄️ Houston cold-weather planner</h3><p class="muted">Papaya is tropical and cold-sensitive. Plan ahead as the plant grows.</p><div class="timeline"><div class="step"><b>Before cold weather</b><p>Choose a warm, sunny, sheltered spot away from exposed wind.</p></div><div class="step"><b>When cold weather is forecast</b><p>Prepare a frame and frost cloth that can cover the whole plant down to the ground.</p></div><div class="step"><b>During a freeze warning</b><p>With an adult's help, cover the plant securely. Frost cloth helps but cannot guarantee survival in a hard or prolonged freeze.</p></div><div class="step"><b>After temperatures rise</b><p>Remove or open the cover for sunlight and ventilation. Check for damage after the weather settles.</p></div></div><div class="note">A tall papaya needs a tall cover structure. We'll adapt the plan to the plant's actual height later—no need to solve the 10-foot version today!</div></div><div class="panel"><h3>Winter prep checklist</h3><div id="winterChecks"></div></div></div></section>
 <footer class="footer">Made for one backyard tropical experiment 🌴 · Entries save on this device and sync to your private account when signed in.</footer></main>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
 const SUPABASE_URL="https://ethotyblfrjsomwdwdok.supabase.co",SUPABASE_KEY="sb_publishable_z5SXGgMQhbi8f60oJb-5YA_znIWQ94J";
-const cloud=supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
+const cloud=window.supabase?.createClient?window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY):null;
 let cloudUser=null,cloudBusy=false;
 const KEY='operation-papaya-v1',fresh=()=>({cups:Array.from({length:20},()=>({status:'Planted'})),care:[],journal:[],plants:[],fruit:[],winter:[false,false,false,false]});let d;try{d={...fresh(),...JSON.parse(localStorage.getItem(KEY)||'{}')}}catch(e){d=fresh()}const $=x=>document.getElementById(x),today=new Date().toISOString().slice(0,10);$('today').textContent=new Date().toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric',year:'numeric'});['careDate','journalDate'].forEach(x=>$(x).value=today);
 
@@ -75,6 +75,7 @@ async function loadCloudState(){
  }catch(e){await cloudMessage('Signed in, but sync needs attention: '+e.message)}finally{cloudBusy=false}
 }
 async function authAction(kind){
+ if(!cloud){await cloudMessage('Cloud sign-in library did not load. Your garden controls still work; reload the page or try again later.');return}
  const email=$('authEmail').value.trim(),password=$('authPassword').value;
  if(!email||!password){await cloudMessage('Enter your email and password first.');return}
  cloudMessage(kind==='signup'?'Creating your account…':'Signing in…');
@@ -85,7 +86,7 @@ async function authAction(kind){
 }
 function updateAuthUI(){const signed=!!cloudUser;$('signInBtn').style.display=signed?'none':'';$('signUpBtn').style.display=signed?'none':'';$('signOutBtn').style.display=signed?'':'none';$('authEmail').disabled=signed;$('authPassword').disabled=signed;if(signed){$('authEmail').value=cloudUser.email||'';$('authPassword').value='';}}
 $('signInBtn').onclick=()=>authAction('signin');$('signUpBtn').onclick=()=>authAction('signup');$('signOutBtn').onclick=async()=>{await cloud.auth.signOut();cloudUser=null;updateAuthUI();cloudMessage('Signed out. This device still has its local copy; sign in again to sync.')};
-cloud.auth.onAuthStateChange((_event,session)=>{cloudUser=session?.user||null;updateAuthUI();if(cloudUser&&!cloudBusy)setTimeout(()=>loadCloudState(),0);else if(!cloudUser)cloudMessage('Signed out. Sign in with the same account on each device.')});
+if(cloud){cloud.auth.onAuthStateChange((_event,session)=>{cloudUser=session?.user||null;updateAuthUI();if(cloudUser&&!cloudBusy)setTimeout(()=>loadCloudState(),0);else if(!cloudUser)cloudMessage('Signed out. Sign in with the same account on each device.')})}else{cloudMessage('Cloud service did not load. Your garden still works on this device; reload to retry cloud sync.')}
 
 function persist(){localStorage.setItem(KEY,JSON.stringify(d));render();if(cloudUser&&!cloudBusy)saveCloudState()}function tab(id){document.querySelectorAll('.view').forEach(x=>x.classList.toggle('active',x.id===id));document.querySelectorAll('.nav button').forEach(x=>x.classList.toggle('active',x.dataset.tab===id));window.scrollTo({top:0,behavior:'smooth'})}document.querySelectorAll('[data-tab]').forEach(x=>x.onclick=()=>tab(x.dataset.tab));
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}function quickWater(){d.care.unshift({date:today,type:'Watered',notes:'Quick log from dashboard.'});persist();tab('care')}function removePlant(i){if(confirm('Remove this plant profile?')){d.plants.splice(i,1);persist()}}
