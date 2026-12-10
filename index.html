@@ -68,18 +68,38 @@ async function cloudMessage(msg,ok=false){$('cloudStatus').textContent=msg;$('cl
 async function saveCloudState(){if(!cloudUser)return;try{cloudBusy=true;const {error}=await cloud.from('papaya_state').upsert({user_id:cloudUser.id,data:d,updated_at:new Date().toISOString()},{onConflict:'user_id'});if(error)throw error;await cloudMessage('Your garden data is saved to the cloud. Use this same account on your other devices.',true)}catch(e){await cloudMessage('Cloud save issue: '+e.message)}finally{cloudBusy=false}}
 async function syncCloudPhotos(){
  if(!cloudUser)return;
- const local=await photoDB('getAll');
+ let local=await photoDB('getAll');
  for(const p of local.filter(x=>!x.cloudId)){
-   const path=cloudUser.id+'/'+crypto.randomUUID()+'.jpg';
-   const {error:upErr}=await cloud.storage.from('papaya-photos').upload(path,p.blob,{contentType:'image/jpeg',upsert:false});
-   if(upErr)throw upErr;
-   const {data:row,error:rowErr}=await cloud.from('papaya_photos').insert({user_id:cloudUser.id,storage_path:path,photo_date:p.date,plant:p.plant||'',notes:p.notes||'',analysis:p.analysis||''}).select('id').single();
-   if(rowErr)throw rowErr;p.cloudId=row.id;await photoDB('put',p);
+  const path=cloudUser.id+'/'+crypto.randomUUID()+'.jpg';
+  const {error:upErr}=await cloud.storage.from('papaya-photos').upload(path,p.blob,{contentType:'image/jpeg',upsert:false});
+  if(upErr)throw upErr;
+  const {data:row,error:rowErr}=await cloud.from('papaya_photos').insert({user_id:cloudUser.id,storage_path:path,photo_date:p.date,plant:p.plant||'',notes:p.notes||'',analysis:p.analysis||''}).select('id').single();
+  if(rowErr)throw rowErr;p.cloudId=row.id;await photoDB('put',p);
  }
  const {data:rows,error}=await cloud.from('papaya_photos').select('*').order('photo_date',{ascending:false});
  if(error)throw error;
- const known=new Set((await photoDB('getAll')).map(x=>x.cloudId).filter(Boolean));
- for(const row of rows||[]){if(known.has(row.id))continue;const {data:blob,error:dlErr}=await cloud.storage.from('papaya-photos').download(row.storage_path);if(dlErr)throw dlErr;await photoDB('add',{cloudId:row.id,date:row.photo_date,plant:row.plant,notes:row.notes,analysis:row.analysis,blob})}
+ local=await photoDB('getAll');
+ const byCloudId=new Map(local.filter(x=>x.cloudId).map(x=>[x.cloudId,x]));
+ const remoteIds=new Set((rows||[]).map(r=>r.id));
+ for(const row of rows||[]){
+  const existing=byCloudId.get(row.id);
+  if(existing){
+   const changed=existing.analysis!==row.analysis||existing.notes!==row.notes||existing.plant!==row.plant||existing.date!==row.photo_date;
+   if(changed){existing.analysis=row.analysis||'';existing.notes=row.notes||'';existing.plant=row.plant||'';existing.date=row.photo_date;await photoDB('put',existing)}
+  }else{
+   const {data:blob,error:dlErr}=await cloud.storage.from('papaya-photos').download(row.storage_path);
+   if(dlErr)throw dlErr;
+   await photoDB('add',{cloudId:row.id,date:row.photo_date,plant:row.plant,notes:row.notes,analysis:row.analysis,blob});
+  }
+ }
+ // Mirror cloud deletions locally, while retaining unsynced local-only photos.
+ const db=await openPhotoDB();
+ await new Promise((resolve,reject)=>{
+  const tx=db.transaction(PHOTO_STORE,'readwrite'),store=tx.objectStore(PHOTO_STORE),req=store.getAll();
+  req.onsuccess=()=>{for(const p of req.result){if(p.cloudId&&!remoteIds.has(p.cloudId))store.delete(p.id)}};
+  tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);
+ });
+ db.close();
 }
 async function loadCloudState(){
  if(!cloudUser)return;
